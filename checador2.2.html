@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Reloj Checador QR Final</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* --- Estilos idénticos a los anteriores --- */
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap');
+body { font-family: 'Roboto', sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); color:#fff; margin:0; padding:20px; min-height:100vh; display:flex; flex-direction:column; align-items:center;}
+h2{margin-bottom:15px;font-weight:700;font-size:2rem;text-shadow:1px 1px 5px rgba(0,0,0,0.3); text-align:center;}
+table{margin-top:15px;border-collapse:separate;border-spacing:0;border-radius:12px;overflow:hidden;width:100%;max-width:720px;box-shadow:0 10px 20px rgba(0,0,0,0.3);background:rgba(255,255,255,0.1);}
+thead tr{background:#5a4d9f;color:#fff;text-transform:uppercase;font-weight:700;}
+th, td{padding:12px 20px;text-align:center;border-bottom:1px solid rgba(255,255,255,0.15);}
+#eventosContainer{display:flex;gap:12px;margin-bottom:15px;flex-wrap:wrap;justify-content:center;}
+.btnEvento{background-color:#5a4d9f;border:none;border-radius:30px;padding:12px 24px;font-size:1.1rem;font-weight:700;color:#fff;cursor:pointer;box-shadow:0 5px 15px rgba(132,112,249,0.6);transition:background-color 0.3s ease; min-width:140px;text-align:center;}
+.btnEvento:hover,.btnEvento.active{background-color:#8470f9;}
+video{margin-top:10px;width:100%;max-width:420px;border-radius:12px;box-shadow:0 8px 15px rgba(0,0,0,0.3);border:3px solid #fff;background:#000;}
+#mensaje{margin-top:12px;font-weight:700;height:24px;text-align:center;text-shadow:1px 1px 2px rgba(0,0,0,0.7);}
+#btnDescargarPDF,#btnBorrarRegistros{margin-top:15px;font-weight:700;font-size:1.1rem;padding:12px 30px;border:none;border-radius:25px;cursor:pointer;width:100%;max-width:300px;}
+#btnDescargarPDF{background:#fff;color:#5a4d9f;box-shadow:0 5px 15px rgba(255,255,255,0.7);}
+#btnDescargarPDF:hover{background:#8470f9;color:#fff;}
+#btnBorrarRegistros{background:#ff4d4d;color:#fff;box-shadow:0 5px 15px rgba(255,0,0,0.6);}
+#btnBorrarRegistros:hover{background:#ff0000;}
+</style>
+</head>
+<body>
+
+<h2>Reloj Checador con QR</h2>
+
+<div id="eventosContainer">
+  <button class="btnEvento active" data-evento="Entrada">Entrada</button>
+  <button class="btnEvento" data-evento="Salida">Salida</button>
+  <button class="btnEvento" data-evento="Salida a Comer">Salida a Comer</button>
+  <button class="btnEvento" data-evento="Entrada de Comer">Entrada de Comer</button>
+</div>
+
+<video id="video" autoplay muted playsinline></video>
+<p id="mensaje"></p>
+
+<h2>Registros</h2>
+<table id="tablaRegistros">
+  <thead><tr><th>Hora</th><th>ID Trabajador</th><th>Evento</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>Horas Trabajadas</h2>
+<table id="tablaHoras">
+  <thead><tr><th>ID Trabajador</th><th>Horas Trabajadas</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<button id="btnDescargarPDF">Descargar y Enviar PDF</button>
+<button id="btnBorrarRegistros">Borrar todos los registros</button>
+
+<!-- Librerías -->
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://smtpjs.com/v3/smtp.js"></script>
+
+<script>
+const video=document.getElementById('video');
+const mensaje=document.getElementById('mensaje');
+const tablaBody=document.querySelector('#tablaRegistros tbody');
+const tablaHorasBody=document.querySelector('#tablaHoras tbody');
+const btnDescargarPDF=document.getElementById('btnDescargarPDF');
+const btnBorrarRegistros=document.getElementById('btnBorrarRegistros');
+const botonesEventos=document.querySelectorAll('.btnEvento');
+
+let registros=JSON.parse(localStorage.getItem('registrosChecador'))||[];
+let eventoActual='Entrada';
+
+botonesEventos.forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    botonesEventos.forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    eventoActual=btn.getAttribute('data-evento');
+  });
+});
+
+function calcularHorasTrabajadas(){
+  const horasPorTrabajador={};
+  registros.forEach((reg,i)=>{
+    const id=reg.id;
+    if(!horasPorTrabajador[id]) horasPorTrabajador[id]=0;
+    if(reg.evento==='Entrada'){
+      const next=registros.slice(i+1).find(r=>r.id===id && r.evento==='Salida');
+      if(next){
+        horasPorTrabajador[id]+=(new Date(next.hora)-new Date(reg.hora))/3600000;
+      }
+    }
+  });
+  Object.keys(horasPorTrabajador).forEach(id=>{
+    if(!horasPorTrabajador[id]) horasPorTrabajador[id]=0;
+  });
+  return horasPorTrabajador;
+}
+
+function actualizarTabla(){
+  tablaBody.innerHTML='';
+  registros.sort((a,b)=>new Date(a.hora)-new Date(b.hora));
+  registros.forEach(reg=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${new Date(reg.hora).toLocaleString()}</td><td>${reg.id || '-'}</td><td>${reg.evento || '-'}</td>`;
+    tablaBody.appendChild(tr);
+  });
+  actualizarHoras();
+}
+
+function actualizarHoras(){
+  tablaHorasBody.innerHTML='';
+  const horasTotales=calcularHorasTrabajadas();
+  for(const [id,horas] of Object.entries(horasTotales)){
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${id}</td><td>${horas.toFixed(2)}</td>`;
+    tablaHorasBody.appendChild(tr);
+  }
+}
+
+function guardarRegistro(id,event){
+  const nuevoReg={id,event:event,hora:new Date().toISOString()};
+  registros.push(nuevoReg);
+  localStorage.setItem('registrosChecador',JSON.stringify(registros));
+  actualizarTabla();
+  mensaje.style.color='#d0f0c0';
+  mensaje.textContent=`Registro exitoso: ${id} - ${event}`;
+  setTimeout(()=>{mensaje.textContent='';},4000);
+}
+
+// Cámara
+navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})
+.then(stream=>{video.srcObject=stream; video.play(); requestAnimationFrame(tick);})
+.catch(err=>{mensaje.style.color='#f88'; mensaje.textContent='Error cámara: '+err;});
+
+const canvas=document.createElement('canvas');
+const context=canvas.getContext('2d');
+function tick(){
+  if(video.readyState===video.HAVE_ENOUGH_DATA){
+    canvas.height=video.videoHeight; canvas.width=video.videoWidth;
+    context.drawImage(video,0,0,canvas.width,canvas.height);
+    const imageData=context.getImageData(0,0,canvas.width,canvas.height);
+    const code=jsQR(imageData.data,imageData.width,imageData.height,{inversionAttempts:'dontInvert'});
+    if(code){
+      const idTrabajador=code.data.trim();
+      if(!window.ultimoId||window.ultimoId!==idTrabajador){
+        guardarRegistro(idTrabajador,eventoActual);
+        window.ultimoId=idTrabajador;
+        setTimeout(()=>{window.ultimoId=null;},3000);
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+// Descargar y enviar PDF
+btnDescargarPDF.addEventListener('click',()=>{
+  try {
+    const { jsPDF }=window.jspdf;
+    const doc=new jsPDF();
+    doc.setFontSize(18); doc.text('Reporte de Asistencia',14,20);
+    let y=30; doc.setFontSize(12);
+
+    doc.setFont(undefined,'bold');
+    doc.text('Hora',14,y); doc.text('ID',70,y); doc.text('Evento',140,y);
+    doc.setFont(undefined,'normal'); y+=8;
+
+    registros.forEach(reg=>{
+      doc.text(new Date(reg.hora).toLocaleString(),14,y);
+      doc.text(reg.id || '-',70,y);
+      doc.text(reg.evento || '-',140,y);
+      y+=6; if(y>280){doc.addPage(); y=20;}
+    });
+
+    y+=10;
+    const horasTotales=calcularHorasTrabajadas();
+    doc.setFont(undefined,'bold'); doc.text('Horas Trabajadas por Trabajador',14,y); y+=8;
+    doc.setFont(undefined,'normal');
+    doc.text('ID',14,y); doc.text('Horas',100,y); y+=6;
+    for(const [id,horas] of Object.entries(horasTotales)){
+      doc.text(id,14,y); doc.text(horas.toFixed(2),100,y); y+=6; if(y>280){ doc.addPage(); y=20; }
+    }
+
+    // Descargar local
+    doc.save('reporte_asistencia.pdf');
+
+    // Convertir a Base64 para enviar por SMTP.js
+    const pdfBase64 = doc.output('datauristring').split(',')[1]; // extrae solo Base64
+
+    // Enviar por correo
+    Email.send({
+      SecureToken: "63aaa7d5-71c1-4ba8-8ea1-1704d59590bcI", // <- reemplaza con tu token
+      To: "miguelfloressalas34@gmail.com",
+      From: "miguelfloressalas34@gmail.com",
+      Subject: "Reporte de Asistencia",
+      Body: "Adjunto el PDF de asistencia.",
+      Attachments: [
+        { name: "reporte_asistencia.pdf", data: "data:application/pdf;base64," + pdfBase64 }
+      ]
+    }).then(m=>alert("✅ Correo enviado: "+m))
+      .catch(e=>alert("❌ Error al enviar correo: "+e));
+
+  } catch(err){
+    alert("❌ Ocurrió un error al generar o enviar el PDF: "+err);
+    console.error(err);
+  }
+});
+
+btnBorrarRegistros.addEventListener('click',()=>{
+  if(confirm("¿Seguro que deseas borrar todos los registros?")){
+    registros=[]; localStorage.removeItem('registrosChecador'); actualizarTabla();
+    mensaje.style.color='#ffbaba'; mensaje.textContent='Registros eliminados.';
+    setTimeout(()=>{mensaje.textContent='';},4000);
+  }
+});
+
+actualizarTabla();
+</script>
+</body>
+</html>
